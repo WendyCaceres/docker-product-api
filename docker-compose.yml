@@ -1,0 +1,18 @@
+version: "3.9"
+
+services:
+  api:                          # Tu API Node.js → sigue 100% intacta
+    build: .
+    ports:
+      - "3000:3000"
+    container_name: product-api
+
+  apache:                       # Apache sirviendo tu index.html que está en apache_modules/
+    image: httpd:2.4
+    container_name: apache-frontend
+    ports:
+      - "8080:80"               # ← entra por localhost:8080
+    volumes:
+      - ./apache_modules:/usr/local/apache2/htdocs/   # ← ¡AQUÍ ESTÁ EL CAMBIO!
+    depends_on:
+      - api
