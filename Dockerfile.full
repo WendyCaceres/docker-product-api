@@ -1,0 +1,60 @@
+# Dockerfile.full → Esta será tu imagen única y propia
+FROM node:20-slim AS base
+
+# Instalar Apache
+RUN apt-get update && \
+    apt-get install -y apache2 && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# —— Tu API Node.js ——
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --production
+COPY . .
+
+# —— Apache con tu index.html ——
+# Copiamos tu carpeta apache_modules al directorio web de Apache
+COPY ./apache_modules/ /var/www/html/
+
+# Habilitamos mod_proxy y mod_proxy_http para que Apache haga reverse proxy a Node
+RUN a2enmod proxy proxy_http rewrite
+
+# Configuración personalizada de Apache
+COPY <<EOF /etc/apache2/sites-available/000-default.conf
+<VirtualHost *:80>
+    ServerAdmin webmaster@localhost
+    DocumentRoot /var/www/html
+
+    # Todo lo que no sea archivo estático → se lo pasamos a Node.js (API)
+    ProxyPass /api http://localhost:3000/api
+    ProxyPassReverse /api http://localhost:3000/api
+
+    ProxyPass /socket.io http://localhost:3000/socket.io
+    ProxyPassReverse /socket.io http://localhost:3000/socket.io
+
+    # Si quieres que / también pueda ir a la API en algunos casos
+    # ProxyPass / http://localhost:3000/
+    # ProxyPassReverse / http://localhost:3000/
+
+    ErrorLog \${APACHE_LOG_DIR}/error.log
+    CustomLog \${APACHE_LOG_DIR}/access.log combined
+</VirtualHost>
+EOF
+
+# Exponemos los dos puertos (aunque al final solo usarás el 80)
+EXPOSE 80 3000
+
+# Script de arranque: primero Node.js en background, luego Apache en foreground
+COPY <<EOF /start.sh
+#!/bin/bash
+# Arrancar Node.js en segundo plano
+npm start &
+
+# Esperar un segundo y arrancar Apache en primer plano
+apache2-foreground
+EOF
+
+RUN chmod +x /start.sh
+
+CMD ["/start.sh"]
